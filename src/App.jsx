@@ -79,10 +79,13 @@ const EXAMPLE_PROMPTS = [
 const MAX_CHARS = 500;
 
 const HF_TOKEN = import.meta.env.VITE_HF_TOKEN;
-const API_URL = 'https://router.huggingface.co/nscale/v1/images/generations';
+const API_URL = 'https://api-inference.huggingface.co/models/stabilityai/stable-diffusion-xl-base-1.0';
 
-async function generateImage(prompt, style, size) {
-  // Enrich the prompt with the selected style
+async function generateImage(prompt, style) {
+  if (!HF_TOKEN) {
+    throw new Error('API Token (VITE_HF_TOKEN) is missing. Please check your .env file and restart the dev server.');
+  }
+
   const styleMap = {
     'photorealistic': 'photorealistic, ultra-detailed, 8k resolution',
     'digital-art': 'digital art, vibrant colors, detailed illustration',
@@ -91,7 +94,7 @@ async function generateImage(prompt, style, size) {
     'anime': 'anime style, manga illustration, detailed',
     'sketch': 'pencil sketch, hand-drawn, detailed linework',
     '3d-render': '3D render, octane render, ray tracing, photorealistic',
-    'pixel-art': 'pixel art, retro game style, 16-bit',
+    'cyberpunk': 'cyberpunk style, neon lights, high contrast, futuristic',
   };
 
   const fullPrompt = `${prompt}, ${styleMap[style] || ''}`.trim();
@@ -102,33 +105,24 @@ async function generateImage(prompt, style, size) {
       'Content-Type': 'application/json',
     },
     method: 'POST',
-    body: JSON.stringify({
-      prompt: fullPrompt,
-      model: 'stabilityai/stable-diffusion-xl-base-1.0',
-      response_format: 'b64_json',
-    }),
+    body: JSON.stringify({ inputs: fullPrompt }),
   });
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
     throw new Error(
-      response.status === 429
-        ? 'Rate limit reached — please wait a moment and try again.'
-        : response.status === 503
-          ? 'Model is loading — please try again in 30 seconds.'
-          : `API error (${response.status}): ${errText || 'Unknown error'}`
+      response.status === 401
+        ? 'Invalid API Token. Please check your Hugging Face token in the .env file.'
+        : response.status === 429
+          ? 'Rate limit reached — please wait a moment and try again.'
+          : response.status === 503
+            ? 'Model is loading — please try again in 30 seconds.'
+            : `API error (${response.status}): ${errText || 'Unknown error'}`
     );
   }
 
-  const result = await response.json();
-
-  // Extract base64 image from OpenAI-compatible response format
-  const b64 = result?.data?.[0]?.b64_json;
-  if (!b64) {
-    throw new Error('No image data received from the API.');
-  }
-
-  return `data:image/png;base64,${b64}`;
+  const blob = await response.blob();
+  return URL.createObjectURL(blob);
 }
 
 
@@ -198,7 +192,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const url = await generateImage(prompt, style, size);
+      const url = await generateImage(prompt, style);
       setImageUrl(url);
       setHistory(prev => {
         const next = [{ url, prompt: prompt.slice(0, 60) }, ...prev].slice(0, 8);
