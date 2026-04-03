@@ -79,7 +79,7 @@ const EXAMPLE_PROMPTS = [
 const MAX_CHARS = 500;
 
 const HF_TOKEN = import.meta.env.VITE_HF_TOKEN;
-const API_URL = 'https://api-inference.huggingface.co/models/stabilityai/stable-diffusion-xl-base-1.0';
+const API_URL = 'https://router.huggingface.co/nscale/v1/images/generations';
 
 async function generateImage(prompt, style) {
   if (!HF_TOKEN) {
@@ -105,7 +105,11 @@ async function generateImage(prompt, style) {
       'Content-Type': 'application/json',
     },
     method: 'POST',
-    body: JSON.stringify({ inputs: fullPrompt }),
+    body: JSON.stringify({
+      prompt: fullPrompt,
+      model: 'stabilityai/stable-diffusion-xl-base-1.0',
+      response_format: 'b64_json',
+    }),
   });
 
   if (!response.ok) {
@@ -121,8 +125,14 @@ async function generateImage(prompt, style) {
     );
   }
 
-  const blob = await response.blob();
-  return URL.createObjectURL(blob);
+  const result = await response.json();
+  const b64 = result?.data?.[0]?.b64_json;
+
+  if (!b64) {
+    throw new Error('No image data received from the API.');
+  }
+
+  return `data:image/png;base64,${b64}`;
 }
 
 
